@@ -23,9 +23,17 @@ class BaseProviderProfile(models.Model):
     hourly_rate      = models.DecimalField(max_digits=8, decimal_places=2, default=0.00)
     bio              = models.TextField(blank=True)
     years_experience = models.PositiveIntegerField(default=0)
+    # Service location, used for distance/"near me" search.
+    latitude         = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude        = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
     class Meta:
         abstract = True
+        indexes = [
+            models.Index(fields=['is_available']),
+            models.Index(fields=['is_verified', 'avg_rating']),
+            models.Index(fields=['latitude', 'longitude']),
+        ]
 
 
 class BaseBooking(models.Model):
@@ -45,6 +53,11 @@ class BaseBooking(models.Model):
     class Meta:
         abstract = True
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['scheduled_at']),
+            models.Index(fields=['-created_at']),
+        ]
 
 
 class BaseReview(models.Model):

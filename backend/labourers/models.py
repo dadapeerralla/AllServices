@@ -25,7 +25,7 @@ class LabourerProfile(BaseProviderProfile):
     daily_rate = models.DecimalField(max_digits=8, decimal_places=2, default=0.00,
                                      help_text='Rate per worker per day (₹)')
 
-    class Meta:
+    class Meta(BaseProviderProfile.Meta):
         verbose_name = 'Labourer Profile'
 
     def __str__(self):

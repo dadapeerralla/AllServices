@@ -37,9 +37,8 @@ export default function BookingForm() {
     setError('');
     setLoading(true);
     const providerField = svc.key.replace(/s$/, '');
-    const userId = provider.user_details?.id || Number(providerId);
     try {
-      await api.post(`${svc.apiBase}/bookings/`, { ...form, [providerField]: userId });
+      await api.post(`${svc.apiBase}/bookings/`, { ...form, [providerField]: Number(providerId) });
       setSuccess('Booking confirmed! Redirecting…');
       setTimeout(() => navigate('/dashboard'), 1500);
     } catch (err) {

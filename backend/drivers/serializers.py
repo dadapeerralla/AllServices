@@ -8,12 +8,13 @@ class DriverProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model  = DriverProfile
         fields = ['id', 'user_details', 'is_verified', 'is_available', 'avg_rating', 'total_reviews',
-                  'hourly_rate', 'bio', 'years_experience', 'vehicle_type', 'license_number', 'languages']
+                  'hourly_rate', 'bio', 'years_experience', 'vehicle_type', 'license_number', 'languages',
+                  'latitude', 'longitude']
         read_only_fields = ['is_verified', 'avg_rating', 'total_reviews']
 
     def get_user_details(self, obj):
         u = obj.user
-        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city, 'phone': u.phone}
+        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city}
 
 
 class DriverBookingSerializer(serializers.ModelSerializer):
@@ -50,7 +51,7 @@ class DriverBookingCreateSerializer(serializers.ModelSerializer):
         booking  = DriverBooking(consumer=consumer, **validated_data)
         if booking.driver_id:
             try:
-                rate = booking.driver.driver_profile.hourly_rate
+                rate = booking.driver.profile_object().hourly_rate
                 booking.total_amount = rate * booking.duration_hours
             except Exception:
                 pass
@@ -87,7 +88,7 @@ class DriverReviewSerializer(serializers.ModelSerializer):
         validated_data['provider'] = booking.driver
         review = super().create(validated_data)
         try:
-            booking.driver.driver_profile.refresh_rating()
+            booking.driver.profile_object().refresh_rating()
         except Exception:
             pass
         return review

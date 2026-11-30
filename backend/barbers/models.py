@@ -19,7 +19,7 @@ class BarberProfile(BaseProviderProfile):
     specializations   = models.TextField(blank=True, help_text='Comma-separated service offerings')
     service_radius_km = models.PositiveIntegerField(default=5, help_text='Max travel distance in km')
 
-    class Meta:
+    class Meta(BaseProviderProfile.Meta):
         verbose_name = 'Barber Profile'
 
     def __str__(self):

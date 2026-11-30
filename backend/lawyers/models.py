@@ -38,7 +38,7 @@ class LawyerProfile(BaseProviderProfile):
     practice_areas   = models.TextField(blank=True, help_text='Comma-separated legal areas')
     languages        = models.CharField(max_length=200, blank=True)
 
-    class Meta:
+    class Meta(BaseProviderProfile.Meta):
         verbose_name = 'Lawyer Profile'
 
     def __str__(self):

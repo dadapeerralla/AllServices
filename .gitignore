@@ -1,31 +1,57 @@
-# Node.js
-node_modules/
-npm-debug.log*
-
 # Python
-venv/
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+backend/venv/
+backend/__pycache__/
+backend/**/__pycache__/
+*.sqlite3
+backend/db.sqlite3
+*.log
+pip-log.txt
 
 # Django
-db.sqlite3
-db.sqlite3-journal
-media/
 staticfiles/
+backend/staticfiles/
+media/
+backend/media/
+local_settings.py
 
-# Environment / secrets
+# Environment
 .env
 .env.local
+.env.*.local
+backend/.env
 
-# Build outputs
-build/
-dist/
-*.egg-info/
+# Node / React
+node_modules/
+frontend/node_modules/
+frontend/build/
+frontend/coverage/
+.npm
+*.tgz
+yarn-error.log
+npm-debug.log*
+yarn-debug.log*
 
-# IDE / OS
+# IDE
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# OS
 .DS_Store
 Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Docker
+*.pid
+docker-compose.override.yml

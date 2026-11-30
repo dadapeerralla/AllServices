@@ -3,62 +3,31 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { SERVICES, SERVICE_LIST } from '../config/services';
-
-const STATUS_LABELS = { pending: 'Yet to Confirm', confirmed: 'Confirmed', in_progress: 'In Progress', completed: 'Completed', cancelled: 'Cancelled' };
-
-const STEPS = ['pending', 'confirmed', 'in_progress', 'completed'];
-
-function StatusStepper({ status }) {
-  if (status === 'cancelled') {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-        <span style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--danger)', fontWeight: 700 }}>✕ Cancelled</span>
-      </div>
-    );
-  }
-  const activeIdx = STEPS.indexOf(status);
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 0, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-      {STEPS.map((step, i) => {
-        const done = i <= activeIdx;
-        const isCurrent = i === activeIdx;
-        return (
-          <React.Fragment key={step}>
-            {i > 0 && (
-              <div style={{ flex: 1, height: 2, background: done ? 'var(--accent)' : 'var(--border)', transition: 'background 0.3s' }} />
-            )}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 0 }}>
-              <div style={{
-                width: 10, height: 10, borderRadius: '50%',
-                background: done ? 'var(--accent)' : 'var(--border)',
-                boxShadow: isCurrent ? '0 0 0 3px rgba(245,158,11,0.25)' : 'none',
-                transition: 'all 0.3s',
-              }} />
-              <span style={{
-                fontSize: 9, fontWeight: isCurrent ? 700 : 500, textTransform: 'uppercase', letterSpacing: '0.06em',
-                color: done ? 'var(--accent)' : 'var(--muted)',
-                whiteSpace: 'nowrap',
-              }}>
-                {STATUS_LABELS[step]}
-              </span>
-            </div>
-          </React.Fragment>
-        );
-      })}
-    </div>
-  );
-}
+import { openInvoice as openInvoiceUtil } from '../utils/invoice';
+import { STATUS_LABELS } from '../utils/format';
+import useEscapeKey from '../utils/useEscapeKey';
 
 function ReviewModal({ booking, svc, onClose, onSubmit }) {
+  useEscapeKey(onClose);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    try { await onSubmit(svc, { booking: booking.id, rating, comment }); onClose(); }
-    finally { setLoading(false); }
+    setError('');
+    try {
+      await onSubmit(svc, { booking: booking.id, rating, comment });
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.non_field_errors?.[0]
+        || err.response?.data?.booking?.[0]
+        || 'Could not submit your review. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const providerField = Object.keys(booking).find((k) => k.endsWith('_name') && k !== 'consumer_name');
@@ -66,7 +35,7 @@ function ReviewModal({ booking, svc, onClose, onSubmit }) {
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 24 }}>
-      <div className="card" style={{ width: '100%', maxWidth: 420 }}>
+      <div className="card" role="dialog" aria-modal="true" style={{ width: '100%', maxWidth: 420 }}>
         <h2 style={{ fontWeight: 800, fontSize: 18, marginBottom: 20 }}>Rate {providerName}</h2>
         <form onSubmit={handleSubmit}>
           <div className="form-group">
@@ -86,6 +55,7 @@ function ReviewModal({ booking, svc, onClose, onSubmit }) {
             <label>Comment</label>
             <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Share your experience…" style={{ resize: 'vertical' }} />
           </div>
+          {error && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
             <button type="submit" className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={loading}>{loading ? 'Submitting…' : 'Submit Review'}</button>
@@ -96,16 +66,241 @@ function ReviewModal({ booking, svc, onClose, onSubmit }) {
   );
 }
 
+function PayModal({ booking, svc, onClose, onPaid }) {
+  useEscapeKey(onClose);
+  const { user } = useAuth();
+  const [method, setMethod] = useState('upi');
+  const [stage, setStage] = useState('form'); // form | processing | success | error
+  const [error, setError] = useState('');
+  const [paymentId, setPaymentId] = useState(null);
+  const [balance, setBalance] = useState(0);
+  const [coupon, setCoupon] = useState('');
+  const [couponInfo, setCouponInfo] = useState(null);
+  const [couponError, setCouponError] = useState('');
+  const [useWallet, setUseWallet] = useState(false);
+
+  const gross = Number(booking.total_amount || 0);
+  const discount = couponInfo?.valid ? Number(couponInfo.discount) : 0;
+  const afterDiscount = Math.max(0, gross - discount);
+  const walletUsed = useWallet ? Math.min(balance, afterDiscount) : 0;
+  const payable = Math.max(0, afterDiscount - walletUsed);
+
+  useEffect(() => {
+    api.get('/api/wallet/').then((r) => setBalance(Number(r.data.balance || 0))).catch(() => {});
+  }, []);
+
+  const applyCoupon = async () => {
+    setCouponError('');
+    if (!coupon.trim()) { setCouponInfo(null); return; }
+    try {
+      const { data } = await api.post('/api/wallet/coupons/validate/', { code: coupon.trim(), amount: gross });
+      if (data.valid) { setCouponInfo(data); }
+      else { setCouponInfo(null); setCouponError(data.message || 'Invalid coupon.'); }
+    } catch {
+      setCouponInfo(null);
+      setCouponError('Could not validate coupon.');
+    }
+  };
+
+  const loadRazorpay = () => new Promise((resolve, reject) => {
+    if (window.Razorpay) return resolve();
+    const existing = document.getElementById('razorpay-checkout-js');
+    if (existing) {
+      existing.addEventListener('load', () => resolve());
+      existing.addEventListener('error', () => reject(new Error('Failed to load Razorpay checkout.')));
+      return;
+    }
+    const script = document.createElement('script');
+    script.id = 'razorpay-checkout-js';
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load Razorpay checkout.'));
+    document.body.appendChild(script);
+  });
+
+  const handlePay = async (e) => {
+    e.preventDefault();
+    setStage('processing');
+    setError('');
+    try {
+      const { data } = await api.post('/api/payments/initiate/', {
+        booking_type: svc.key, booking_id: booking.id, method,
+        coupon_code: couponInfo?.valid ? couponInfo.code : '',
+        use_wallet: useWallet,
+      });
+      setPaymentId(data.payment.id);
+
+      // Fully settled from wallet/coupon — no gateway step needed.
+      if (data.payment.status === 'paid' || data.order?.mode === 'settled') {
+        setStage('success');
+        onPaid();
+        return;
+      }
+
+      if (data.order.mode === 'mock') {
+        await api.post(`/api/payments/${data.payment.id}/capture/`, { method }, {});
+        setStage('success');
+        onPaid();
+        return;
+      }
+
+      // Razorpay hosted checkout
+      await loadRazorpay();
+      await new Promise((resolve, reject) => {
+        const rzp = new window.Razorpay({
+          key: data.checkout.key,
+          amount: data.checkout.amount,
+          currency: data.checkout.currency || 'INR',
+          name: 'All Services',
+          description: `${svc.label} booking #${booking.id}`,
+          order_id: data.checkout.order_id,
+          prefill: {
+            name: [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || '',
+            email: user?.email || '',
+          },
+          theme: { color: '#F59E0B' },
+          modal: { ondismiss: () => reject(new Error('__dismissed__')) },
+          handler: async (response) => {
+            try {
+              await api.post(`/api/payments/${data.payment.id}/capture/`, response);
+              resolve();
+            } catch (err) {
+              reject(err);
+            }
+          },
+        });
+        rzp.on('payment.failed', (resp) =>
+          reject(new Error(resp?.error?.description || 'The payment could not be completed.')));
+        rzp.open();
+      });
+      setStage('success');
+      onPaid();
+    } catch (err) {
+      if (err?.message === '__dismissed__') { setStage('form'); return; }
+      setError(err.response?.data?.detail || err.response?.data?.booking_id?.[0] || err.response?.data?.coupon_code?.[0] || err.message || 'Payment failed. Try again.');
+      setStage('error');
+    }
+  };
+
+  const openInvoice = async () => {
+    await openInvoiceUtil(paymentId);
+  };
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 24 }}>
+      <div className="card" role="dialog" aria-modal="true" style={{ width: '100%', maxWidth: 420 }}>
+        {stage === 'form' && (
+          <>
+            <h2 style={{ fontWeight: 800, fontSize: 18, marginBottom: 4 }}>Pay for Booking</h2>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 20 }}>
+              {svc.label} · {booking.total_amount ? `₹${booking.total_amount}` : 'Amount on confirmation'}
+            </p>
+            <form onSubmit={handlePay}>
+              {gross > 0 && (
+                <div className="form-group">
+                  <label>Coupon Code</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input value={coupon} onChange={(e) => { setCoupon(e.target.value.toUpperCase()); setCouponError(''); setCouponInfo(null); }} placeholder="e.g. SAVE10" />
+                    <button type="button" className="btn btn-ghost" onClick={applyCoupon}>Apply</button>
+                  </div>
+                  {couponError && <p style={{ color: 'var(--danger)', fontSize: 12, marginTop: 4 }}>{couponError}</p>}
+                  {couponInfo?.valid && <p style={{ color: 'var(--success)', fontSize: 12, marginTop: 4 }}>{couponInfo.message} (−₹{discount})</p>}
+                </div>
+              )}
+
+              {gross > 0 && balance > 0 && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', marginBottom: 12, cursor: 'pointer', background: useWallet ? 'rgba(16,185,129,0.08)' : 'transparent' }}>
+                  <input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} style={{ width: 'auto', accentColor: 'var(--accent)' }} />
+                  <span style={{ fontSize: 14 }}>Use wallet balance</span>
+                  <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--success)', fontWeight: 700 }}>₹{balance.toLocaleString('en-IN')}</span>
+                </label>
+              )}
+
+              <div className="form-group">
+                <label>Payment Method</label>
+                {[
+                  ['upi', 'UPI (GPay / PhonePe / Paytm)'],
+                  ['card', 'Debit / Credit Card'],
+                  ['netbanking', 'Net Banking'],
+                  ['cash', 'Cash on Service'],
+                ].map(([val, label]) => (
+                  <label key={val} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', marginBottom: 8, cursor: 'pointer', background: method === val ? 'rgba(245,158,11,0.08)' : 'transparent' }}>
+                    <input type="radio" name="method" value={val} checked={method === val} onChange={() => setMethod(val)} />
+                    <span style={{ fontSize: 14 }}>{label}</span>
+                  </label>
+                ))}
+              </div>
+
+              {gross > 0 && (
+                <div style={{ background: 'var(--surface2)', borderRadius: 'var(--radius-sm)', padding: '12px 14px', marginBottom: 16, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--muted)' }}>Subtotal</span><span>₹{gross}</span></div>
+                  {discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}><span>Coupon</span><span>−₹{discount}</span></div>}
+                  {walletUsed > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}><span>Wallet</span><span>−₹{walletUsed}</span></div>}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}><span>Pay now</span><span>₹{payable}</span></div>
+                </div>
+              )}
+
+              {error && <div style={{ color: 'var(--danger, #EF4444)', fontSize: 13, marginBottom: 12 }}>{error}</div>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+                <button type="submit" className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
+                  {gross > 0 ? `Pay ₹${payable}` : `Pay ₹${Number(booking.total_amount || 0).toFixed(0)}`}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+        {stage === 'processing' && <div className="spinner">Processing payment…</div>}
+        {stage === 'success' && (
+          <div style={{ textAlign: 'center', padding: '20px 0' }}>
+            <div style={{ width: 54, height: 54, borderRadius: 100, background: 'rgba(16,185,129,0.12)', color: 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, margin: '0 auto 16px' }}>✓</div>
+            <h2 style={{ fontWeight: 800, fontSize: 19, marginBottom: 6 }}>Payment Successful</h2>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 20 }}>₹{gross > 0 ? payable : Number(booking.total_amount || 0).toFixed(0)} paid. Your provider has been notified.</p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center' }} onClick={openInvoice}>View Invoice</button>
+              <button type="button" className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={onClose}>Done</button>
+            </div>
+          </div>
+        )}
+        {stage === 'error' && (
+          <div>
+            <h2 style={{ fontWeight: 800, fontSize: 18, marginBottom: 8 }}>Payment Failed</h2>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 20 }}>{error}</p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-ghost" onClick={onClose}>Close</button>
+              <button className="btn btn-primary" onClick={() => setStage('form')}>Try Again</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ConsumerDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [bookingsBySvc, setBookingsBySvc] = useState({});
+  const [payments, setPayments] = useState({});
   const [loading, setLoading] = useState(true);
   const [reviewTarget, setReviewTarget] = useState(null);
   const [reviewSvc, setReviewSvc] = useState(null);
+  const [payTarget, setPayTarget] = useState(null);
+  const [paySvc, setPaySvc] = useState(null);
   const [success, setSuccess] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('all');
+
+  const fetchPayments = useCallback(() => {
+    api.get('/api/payments/').then((r) => {
+      const map = {};
+      const list = Array.isArray(r.data) ? r.data : r.data.results || [];
+      list.forEach((p) => {
+        if (p.booking_type) map[`${p.booking_type}:${p.booking_id}`] = p;
+      });
+      setPayments(map);
+    }).catch(() => {});
+  }, []);
 
   const fetchAll = useCallback(() => {
     setLoading(true);
@@ -117,15 +312,22 @@ export default function ConsumerDashboard() {
       const map = {};
       results.forEach(({ key, data }) => { map[key] = Array.isArray(data) ? data : data.results || []; });
       setBookingsBySvc(map);
+      fetchPayments();
     }).finally(() => setLoading(false));
-  }, []);
+  }, [fetchPayments]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
   const handleCancel = async (svc, id) => {
     if (!window.confirm('Cancel this booking?')) return;
-    await api.patch(`${svc.apiBase}/bookings/${id}/`, { status: 'cancelled' });
-    fetchAll();
+    try {
+      await api.patch(`${svc.apiBase}/bookings/${id}/`, { status: 'cancelled' });
+      setSuccess('Booking cancelled.');
+      fetchAll();
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      window.alert(err.response?.data?.detail || 'Could not cancel this booking.');
+    }
   };
 
   const handleReviewSubmit = async (svc, data) => {
@@ -149,6 +351,9 @@ export default function ConsumerDashboard() {
     <div className="container" style={{ paddingTop: 40, paddingBottom: 80 }}>
       {reviewTarget && reviewSvc && (
         <ReviewModal booking={reviewTarget} svc={reviewSvc} onClose={() => { setReviewTarget(null); setReviewSvc(null); }} onSubmit={handleReviewSubmit} />
+      )}
+      {payTarget && paySvc && (
+        <PayModal booking={payTarget} svc={paySvc} onClose={() => { setPayTarget(null); setPaySvc(null); }} onPaid={() => { fetchPayments(); setSuccess('Payment received!'); setTimeout(() => setSuccess(''), 3000); }} />
       )}
 
       <p style={{ fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--accent)', fontWeight: 600, marginBottom: 8 }}>{user?.first_name || user?.username}'s account</p>
@@ -191,6 +396,10 @@ export default function ConsumerDashboard() {
             const svc = b._svc;
             const providerField = Object.keys(b).find((k) => k.endsWith('_name') && k !== 'consumer_name');
             const providerName = providerField ? b[providerField] : '—';
+            const providerUserId = b[svc.key.replace(/s$/, '')];
+            const payment = payments[`${svc.key}:${b.id}`];
+            const isPaid = payment?.status === 'paid';
+            const payable = ['pending', 'confirmed', 'in_progress'].includes(b.status) && !isPaid;
             return (
               <div key={`${svc.key}-${b.id}`} className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -205,17 +414,36 @@ export default function ConsumerDashboard() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-                    <span style={{ fontWeight: 800, color: 'var(--accent)', fontSize: 16 }}>₹{Number(b.total_amount || 0).toFixed(2)}</span>
+                    <span className={`badge badge-${b.status}`}>{STATUS_LABELS[b.status]}</span>
+                    <span style={{ fontSize: 13, gap: 6, alignItems: 'center', display: 'flex' }}>
+                      {b.total_amount && <span style={{ fontWeight: 800, color: 'var(--accent)', fontSize: 16 }}>₹{b.total_amount}</span>}
+                      {payment && (
+                        isPaid
+                          ? <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--success)', background: 'rgba(16,185,129,0.1)', padding: '2px 8px', borderRadius: 100 }}>✓ Paid</span>
+                          : <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', background: 'rgba(245,158,11,0.1)', padding: '2px 8px', borderRadius: 100 }}>{payment.status}</span>
+                      )}
+                    </span>
                   </div>
                 </div>
 
                 {b.notes && <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>Note: {b.notes}</div>}
 
-                <StatusStepper status={b.status} />
-
-                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
                   {b.status === 'pending' && (
                     <button className="btn btn-danger btn-sm" onClick={() => handleCancel(svc, b.id)}>Cancel</button>
+                  )}
+                  {providerUserId && (
+                    <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/messages?to=${providerUserId}`)}>Message {providerName.split(' ')[0]}</button>
+                  )}
+                  {b.total_amount > 0 && (
+                    <>
+                      {payable && (
+                        <button className="btn btn-primary btn-sm" onClick={() => { setPayTarget(b); setPaySvc(svc); }}>Pay ₹{b.total_amount}</button>
+                      )}
+                      {isPaid && (
+                        <button className="btn btn-ghost btn-sm" onClick={() => openInvoiceUtil(payment.id)}>Invoice</button>
+                      )}
+                    </>
                   )}
                   {b.status === 'completed' && !b.has_review && (
                     <button className="btn btn-primary btn-sm" onClick={() => { setReviewTarget(b); setReviewSvc(svc); }}>Leave Review</button>

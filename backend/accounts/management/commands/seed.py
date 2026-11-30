@@ -2,10 +2,23 @@
 Seed command: creates sample providers for all 6 service apps + a test consumer.
 Run: python manage.py seed
 """
-from django.core.management.base import BaseCommand
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand, CommandError
 
 User = get_user_model()
+
+# Approximate city centres used to place seeded providers for "near me" search.
+CITY_COORDS = {
+    'Mumbai':    (19.0760, 72.8777),
+    'Delhi':     (28.6139, 77.2090),
+    'Bangalore': (12.9716, 77.5946),
+    'Ahmedabad': (23.0225, 72.5714),
+    'Pune':      (18.5204, 73.8567),
+    'Chennai':   (13.0827, 80.2707),
+    'Hyderabad': (17.3850, 78.4867),
+    'Kolkata':   (22.5726, 88.3639),
+}
 
 PROVIDERS = [
     # Drivers
@@ -55,14 +68,37 @@ def create_profile(user, data):
     }
     app_label, model_name = model_map[user.service_type]
     Model = apps.get_model(app_label, model_name)
-    if not Model.objects.filter(user=user).exists():
+
+    coords = CITY_COORDS.get(user.city)
+    if coords:
+        # Small deterministic offset so providers in a city aren't co-located.
+        jitter = (hash(user.username) % 100) / 2000  # 0.000–0.050
+        data.setdefault('latitude',  round(coords[0] + jitter, 6))
+        data.setdefault('longitude', round(coords[1] + jitter / 2, 6))
+
+    profile = Model.objects.filter(user=user).first()
+    if profile is None:
         Model.objects.create(user=user, is_verified=True, **data)
+    elif coords and profile.latitude is None:
+        # Backfill location for profiles created before coordinates existed.
+        profile.latitude = data.get('latitude')
+        profile.longitude = data.get('longitude')
+        profile.save(update_fields=['latitude', 'longitude'])
 
 
 class Command(BaseCommand):
     help = 'Seed database with sample providers across all 6 service apps'
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--force', action='store_true',
+            help='Allow seeding demo/backdoor credentials when DEBUG=False.')
+
     def handle(self, *args, **kwargs):
+        if not settings.DEBUG and not kwargs.get('force'):
+            raise CommandError(
+                'Refusing to seed demo data with insecure default passwords while '
+                'DEBUG=False. Pass --force to override.')
         for p in PROVIDERS:
             profile_data = p.pop('profile')
             username = p['username']
@@ -91,6 +127,16 @@ class Command(BaseCommand):
         if not User.objects.filter(username='admin').exists():
             User.objects.create_superuser('admin', 'admin@allservices.in', 'admin123')
             self.stdout.write('  Created superuser: admin / admin123')
+
+        # Demo coupons for the checkout flow
+        from wallet.models import Coupon
+        Coupon.objects.get_or_create(code='SAVE10', defaults=dict(
+            discount_type='percent', value=10, max_discount=200, per_user_limit=1,
+            description='10% off (up to ₹200)'))
+        Coupon.objects.get_or_create(code='FLAT100', defaults=dict(
+            discount_type='flat', value=100, min_amount=500, per_user_limit=1,
+            description='₹100 off orders above ₹500'))
+        self.stdout.write('  Created demo coupons: SAVE10, FLAT100')
 
         self.stdout.write(self.style.SUCCESS(
             '\nSeed complete!\n'

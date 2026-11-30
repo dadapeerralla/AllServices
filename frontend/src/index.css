@@ -92,6 +92,9 @@ select option { background: var(--surface); }
 .badge-in_progress { background: rgba(139,92,246,0.15); color: #8B5CF6; }
 .badge-completed   { background: rgba(16,185,129,0.15); color: #10B981; }
 .badge-cancelled   { background: rgba(239,68,68,0.15);  color: #EF4444; }
+.badge-paid        { background: rgba(16,185,129,0.15); color: #10B981; }
+.badge-failed      { background: rgba(239,68,68,0.15);  color: #EF4444; }
+.badge-refunded    { background: rgba(139,92,246,0.15); color: #8B5CF6; }
 
 .card {
   background: var(--surface);
@@ -120,3 +123,42 @@ select option { background: var(--surface); }
 
 .error-msg { color: var(--danger); font-size: 13px; margin-top: 4px; }
 .success-msg { color: var(--success); font-size: 13px; margin-top: 4px; }
+
+/* Responsive navbar */
+.nav-links { display: flex; align-items: center; gap: 4px; }
+.nav-toggle {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+}
+.nav-toggle:hover { background: var(--surface2); }
+
+@media (max-width: 860px) {
+  .nav-toggle { display: inline-flex; }
+  .nav-links {
+    display: none;
+    position: absolute;
+    top: 60px;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 8px 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+    max-height: calc(100vh - 60px);
+    overflow-y: auto;
+  }
+  .nav-links.open { display: flex; }
+  .nav-links > * { width: 100%; }
+  .nav-links a,
+  .nav-links > div > a,
+  .nav-links button { padding: 12px 20px !important; }
+}

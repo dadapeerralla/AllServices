@@ -9,12 +9,13 @@ class LawyerProfileSerializer(serializers.ModelSerializer):
         model  = LawyerProfile
         fields = ['id', 'user_details', 'is_verified', 'is_available', 'avg_rating', 'total_reviews',
                   'hourly_rate', 'bio', 'years_experience',
-                  'bar_registration', 'practice_areas', 'languages']
+                  'bar_registration', 'practice_areas', 'languages',
+                  'latitude', 'longitude']
         read_only_fields = ['is_verified', 'avg_rating', 'total_reviews']
 
     def get_user_details(self, obj):
         u = obj.user
-        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city, 'phone': u.phone}
+        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city}
 
 
 class LegalConsultationSerializer(serializers.ModelSerializer):
@@ -51,8 +52,8 @@ class LegalConsultationCreateSerializer(serializers.ModelSerializer):
         booking  = LegalConsultation(consumer=consumer, **validated_data)
         if booking.lawyer_id:
             try:
-                rate = booking.lawyer.lawyer_profile.hourly_rate
-                booking.total_amount = rate * (booking.duration_minutes / 60)
+                rate = booking.lawyer.profile_object().hourly_rate
+                booking.total_amount = rate * booking.duration_minutes / 60
             except Exception:
                 pass
         booking.save()
@@ -88,7 +89,7 @@ class LegalReviewSerializer(serializers.ModelSerializer):
         validated_data['provider'] = booking.lawyer
         review = super().create(validated_data)
         try:
-            booking.lawyer.lawyer_profile.refresh_rating()
+            booking.lawyer.profile_object().refresh_rating()
         except Exception:
             pass
         return review

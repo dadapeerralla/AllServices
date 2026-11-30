@@ -25,14 +25,13 @@ const TABS = [
 ];
 
 export default function Login() {
-  const location = useLocation();
-  const initialTab = location.state?.userType || 'consumer';
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState('consumer');
   const [form, setForm] = useState({ username: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const from = location.state?.from || '/';
 
   const active = TABS.find((t) => t.key === tab);
@@ -51,11 +50,12 @@ export default function Login() {
     setLoading(true);
     try {
       const user = await login(form.username, form.password);
-      if (user.user_type === 'provider') {
-        navigate('/jobs', { replace: true });
-      } else {
-        navigate(from !== '/login' ? from : '/', { replace: true });
-      }
+      // Honour the route the user was bounced from; otherwise send providers to
+      // their jobs page and consumers home.
+      const dest = from && from !== '/' && from !== '/login'
+        ? from
+        : (user.user_type === 'provider' ? '/jobs' : '/');
+      navigate(dest, { replace: true });
     } catch (err) {
       setError(err.response?.data?.detail || 'Invalid username or password.');
     } finally {
@@ -166,10 +166,11 @@ export default function Login() {
 
         <p style={{ marginTop: 24, fontSize: 14, color: 'var(--muted)', textAlign: 'center' }}>
           Don't have an account?{' '}
-          <Link to="/register" state={{ userType: tab }} style={{ color: 'var(--accent)', fontWeight: 600 }}>Register</Link>
+          <Link to="/register" style={{ color: 'var(--accent)', fontWeight: 600 }}>Register</Link>
         </p>
 
-        {/* Demo credentials */}
+        {/* Demo credentials (development only) */}
+        {process.env.NODE_ENV !== 'production' && (
         <div style={{ marginTop: 28, padding: '16px 18px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
           <p style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 12, fontWeight: 600 }}>
             Demo Credentials
@@ -188,6 +189,7 @@ export default function Login() {
             )}
           </div>
         </div>
+        )}
 
         {/* Provider service icons hint */}
         {tab === 'provider' && (

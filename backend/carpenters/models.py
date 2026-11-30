@@ -29,7 +29,7 @@ class CarpenterProfile(BaseProviderProfile):
                                            help_text='E.g. Teak, Plywood, MDF, Modular')
     has_own_tools       = models.BooleanField(default=True)
 
-    class Meta:
+    class Meta(BaseProviderProfile.Meta):
         verbose_name = 'Carpenter Profile'
 
     def __str__(self):

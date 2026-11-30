@@ -29,7 +29,7 @@ class ElectricianProfile(BaseProviderProfile):
     license_number      = models.CharField(max_length=100, blank=True)
     available_emergency = models.BooleanField(default=False, help_text='Willing to take emergency calls')
 
-    class Meta:
+    class Meta(BaseProviderProfile.Meta):
         verbose_name = 'Electrician Profile'
 
     def __str__(self):

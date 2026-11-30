@@ -3,11 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { SERVICES } from '../config/services';
-
-function Stars({ rating }) {
-  const n = Math.round(Number(rating || 0));
-  return <span className="stars">{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>;
-}
+import Stars from '../components/Stars';
 
 export default function ProviderDetail() {
   const { serviceKey, id } = useParams();
@@ -17,16 +13,48 @@ export default function ProviderDetail() {
   const [provider, setProvider] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reviewSort, setReviewSort] = useState('recent');
+  const [favActive, setFavActive] = useState(false);
+  const [favId, setFavId] = useState(null);
+  const [favError, setFavError] = useState('');
 
   useEffect(() => {
     if (!svc) return;
+    setLoading(true);
     Promise.all([
       api.get(`${svc.apiBase}/providers/${id}/`),
       api.get(`${svc.apiBase}/reviews/provider/${id}/`),
     ])
       .then(([pRes, rRes]) => { setProvider(pRes.data); setReviews(rRes.data); })
+      .catch(() => setProvider(null))
       .finally(() => setLoading(false));
   }, [svc, id]);
+
+  useEffect(() => {
+    if (!user || user.user_type !== 'consumer' || !provider) return;
+    const pid = provider.user_details?.id;
+    if (!pid) return;
+    api.get(`/api/favorites/status/?provider=${pid}`)
+      .then((r) => { setFavActive(r.data.favorited); setFavId(r.data.id); })
+      .catch(() => {});
+  }, [user, provider]);
+
+  const toggleFav = async () => {
+    const pid = provider.user_details?.id;
+    if (!pid) return;
+    setFavError('');
+    try {
+      if (favActive && favId) {
+        await api.delete(`/api/favorites/${favId}/`);
+        setFavActive(false); setFavId(null);
+      } else {
+        const { data } = await api.post('/api/favorites/', { service: serviceKey, provider: pid });
+        setFavActive(true); setFavId(data.id);
+      }
+    } catch {
+      setFavError('Could not update saved providers. Please try again.');
+    }
+  };
 
   if (!svc) return <div className="container spinner">Service not found.</div>;
   if (loading) return <div className="spinner">Loading provider…</div>;
@@ -34,6 +62,17 @@ export default function ProviderDetail() {
 
   const userDetails = provider.user_details || {};
   const name = [userDetails.first_name, userDetails.last_name].filter(Boolean).join(' ') || userDetails.username || 'Provider';
+
+  const distribution = [5, 4, 3, 2, 1].map((star) => ({
+    star,
+    count: reviews.filter((r) => Math.round(r.rating) === star).length,
+  }));
+  const distTotal = reviews.length || 1;
+  const sortedReviews = [...reviews].sort((a, b) => {
+    if (reviewSort === 'highest') return b.rating - a.rating;
+    if (reviewSort === 'lowest') return a.rating - b.rating;
+    return new Date(b.created_at) - new Date(a.created_at);
+  });
 
   return (
     <div className="container" style={{ paddingTop: 40, paddingBottom: 80, maxWidth: 840 }}>
@@ -76,6 +115,13 @@ export default function ProviderDetail() {
             {!user && (
               <button className="btn btn-primary" onClick={() => navigate('/login', { state: { from: `/service/${serviceKey}/provider/${id}` } })}>Login to Book</button>
             )}
+            {user?.user_type === 'consumer' && (
+              <button className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center', marginTop: 8 }} onClick={toggleFav}>
+                <span style={{ fontSize: 16, color: favActive ? '#EF4444' : 'var(--muted)' }}>{favActive ? '♥' : '♡'}</span>
+                {favActive ? 'Saved' : 'Save'}
+              </button>
+            )}
+            {favError && <p style={{ fontSize: 11, color: 'var(--danger)', marginTop: 6 }}>{favError}</p>}
           </div>
         </div>
 
@@ -98,9 +144,17 @@ export default function ProviderDetail() {
 
       {/* Reviews */}
       <div style={{ marginTop: 32 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 20, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 20, paddingBottom: 12, borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--accent)', fontWeight: 600 }}>Reviews</span>
           <h2 style={{ fontSize: 20, fontWeight: 800 }}>What Customers Say</h2>
+          {reviews.length > 0 && (
+            <select value={reviewSort} onChange={(e) => setReviewSort(e.target.value)}
+              style={{ marginLeft: 'auto', width: 'auto', fontSize: 13, padding: '6px 10px' }}>
+              <option value="recent">Most recent</option>
+              <option value="highest">Highest rated</option>
+              <option value="lowest">Lowest rated</option>
+            </select>
+          )}
         </div>
 
         {reviews.length === 0 ? (
@@ -109,20 +163,42 @@ export default function ProviderDetail() {
             <p>No reviews yet. Be the first!</p>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {reviews.map((r) => (
-              <div key={r.id} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-                  <div>
-                    <span style={{ fontWeight: 700, fontSize: 14, marginRight: 10 }}>{r.reviewer_name}</span>
-                    <Stars rating={r.rating} />
-                  </div>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>{new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-                </div>
-                {r.comment && <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.6 }}>{r.comment}</p>}
+          <>
+            {/* Rating summary */}
+            <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 28, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ textAlign: 'center', minWidth: 120 }}>
+                <div style={{ fontSize: 44, fontWeight: 800, lineHeight: 1, color: svc.color, letterSpacing: '-2px' }}>{Number(provider.avg_rating || 0).toFixed(1)}</div>
+                <Stars rating={provider.avg_rating} />
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{reviews.length} review{reviews.length === 1 ? '' : 's'}</div>
               </div>
-            ))}
-          </div>
+              <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {distribution.map(({ star, count }) => (
+                  <div key={star} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                    <span style={{ color: 'var(--muted)', width: 26 }}>{star}★</span>
+                    <div style={{ flex: 1, height: 7, background: 'var(--surface2)', borderRadius: 100, overflow: 'hidden' }}>
+                      <div style={{ width: `${(count / distTotal) * 100}%`, height: '100%', background: svc.color, borderRadius: 100 }} />
+                    </div>
+                    <span style={{ color: 'var(--muted)', width: 24, textAlign: 'right' }}>{count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {sortedReviews.map((r) => (
+                <div key={r.id} className="card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                    <div>
+                      <span style={{ fontWeight: 700, fontSize: 14, marginRight: 10 }}>{r.reviewer_name}</span>
+                      <Stars rating={r.rating} />
+                    </div>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>{new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                  </div>
+                  {r.comment && <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.6 }}>{r.comment}</p>}
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </div>

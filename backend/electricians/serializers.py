@@ -8,12 +8,13 @@ class ElectricianProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model  = ElectricianProfile
         fields = ['id', 'user_details', 'is_verified', 'is_available', 'avg_rating', 'total_reviews',
-                  'hourly_rate', 'bio', 'years_experience', 'license_number', 'available_emergency']
+                  'hourly_rate', 'bio', 'years_experience', 'license_number', 'available_emergency',
+                  'latitude', 'longitude']
         read_only_fields = ['is_verified', 'avg_rating', 'total_reviews']
 
     def get_user_details(self, obj):
         u = obj.user
-        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city, 'phone': u.phone}
+        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city}
 
 
 class ElectricianBookingSerializer(serializers.ModelSerializer):
@@ -50,7 +51,7 @@ class ElectricianBookingCreateSerializer(serializers.ModelSerializer):
         booking  = ElectricianBooking(consumer=consumer, **validated_data)
         if booking.electrician_id:
             try:
-                rate = booking.electrician.electrician_profile.hourly_rate
+                rate = booking.electrician.profile_object().hourly_rate
                 booking.total_amount = rate * booking.estimated_duration_hrs
             except Exception:
                 pass
@@ -87,7 +88,7 @@ class ElectricianReviewSerializer(serializers.ModelSerializer):
         validated_data['provider'] = booking.electrician
         review = super().create(validated_data)
         try:
-            booking.electrician.electrician_profile.refresh_rating()
+            booking.electrician.profile_object().refresh_rating()
         except Exception:
             pass
         return review

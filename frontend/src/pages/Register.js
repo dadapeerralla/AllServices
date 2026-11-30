@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { SERVICES, SERVICE_LIST } from '../config/services';
@@ -22,9 +22,7 @@ const initForm = {
 };
 
 export default function Register() {
-  const location = useLocation();
-  const initialType = location.state?.userType || 'consumer';
-  const [form, setForm] = useState({ ...initForm, user_type: initialType });
+  const [form, setForm] = useState(initForm);
   const [extra, setExtra] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,10 +40,7 @@ export default function Register() {
     setError('');
     setLoading(true);
     try {
-      const { hourly_rate, years_experience, bio, service_type, ...base } = form;
-      const payload = isProvider
-        ? { ...base, service_type, hourly_rate, years_experience, bio, ...extra }
-        : base;
+      const payload = { ...form, ...extra };
       await api.post('/api/auth/register/', payload);
       await login(form.username, form.password);
       navigate(isProvider ? '/jobs' : '/');
@@ -147,7 +142,7 @@ export default function Register() {
         </form>
 
         <p style={{ marginTop: 24, fontSize: 14, color: 'var(--muted)', textAlign: 'center' }}>
-          Already have an account?{' '}<Link to="/login" state={{ userType: form.user_type }} style={{ color: 'var(--accent)', fontWeight: 600 }}>Sign in</Link>
+          Already have an account?{' '}<Link to="/login" style={{ color: 'var(--accent)', fontWeight: 600 }}>Sign in</Link>
         </p>
       </div>
     </div>

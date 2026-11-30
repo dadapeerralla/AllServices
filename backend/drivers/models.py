@@ -33,7 +33,7 @@ class DriverProfile(BaseProviderProfile):
     license_number = models.CharField(max_length=50, blank=True)
     languages      = models.CharField(max_length=200, blank=True, help_text='Comma-separated')
 
-    class Meta:
+    class Meta(BaseProviderProfile.Meta):
         verbose_name = 'Driver Profile'
 
     def __str__(self):

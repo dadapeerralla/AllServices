@@ -8,12 +8,13 @@ class LabourerProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model  = LabourerProfile
         fields = ['id', 'user_details', 'is_verified', 'is_available', 'avg_rating', 'total_reviews',
-                  'hourly_rate', 'bio', 'years_experience', 'skills', 'daily_rate']
+                  'hourly_rate', 'bio', 'years_experience', 'skills', 'daily_rate',
+                  'latitude', 'longitude']
         read_only_fields = ['is_verified', 'avg_rating', 'total_reviews']
 
     def get_user_details(self, obj):
         u = obj.user
-        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city, 'phone': u.phone}
+        return {'id': u.id, 'username': u.username, 'first_name': u.first_name, 'last_name': u.last_name, 'city': u.city}
 
 
 class LabourBookingSerializer(serializers.ModelSerializer):
@@ -50,7 +51,7 @@ class LabourBookingCreateSerializer(serializers.ModelSerializer):
         booking  = LabourBooking(consumer=consumer, **validated_data)
         if booking.labourer_id:
             try:
-                rate = booking.labourer.labourer_profile.daily_rate
+                rate = booking.labourer.profile_object().daily_rate
                 booking.total_amount = rate * booking.num_workers * booking.work_days
             except Exception:
                 pass
@@ -87,7 +88,7 @@ class LabourReviewSerializer(serializers.ModelSerializer):
         validated_data['provider'] = booking.labourer
         review = super().create(validated_data)
         try:
-            booking.labourer.labourer_profile.refresh_rating()
+            booking.labourer.profile_object().refresh_rating()
         except Exception:
             pass
         return review

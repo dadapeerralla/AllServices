@@ -11,7 +11,7 @@ export default function Home() {
       <div style={{ background: 'var(--accent)', padding: '9px 0', overflow: 'hidden' }}>
         <div style={{ display: 'flex', whiteSpace: 'nowrap', animation: 'ticker 30s linear infinite', gap: 0 }}>
           {[...SERVICE_LIST, ...SERVICE_LIST].map((s, i) => (
-            <span key={i} onClick={() => navigate(`/service/${s.key}`)} style={{ display: 'inline-flex', alignItems: 'center', gap: 16, padding: '0 28px', fontWeight: 800, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#0D0D0F', cursor: 'pointer' }}>
+            <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 16, padding: '0 28px', fontWeight: 800, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#0D0D0F' }}>
               {s.icon} {s.label}
               <span style={{ width: 3, height: 3, background: 'rgba(13,13,15,0.3)', borderRadius: '50%', display: 'inline-block' }} />
             </span>
